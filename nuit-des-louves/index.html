@@ -2611,21 +2611,34 @@ let remote=false,me=-1,room=null,noRoom=false,phones=[],avail=null,view='',T0=nu
 const KEY='louves-v1',SEEN='vaisselle-seen';
 const load=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}},store=(k,v)=>{if(remote)return;try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 // Liaison des téléphones, sans compte : PeerJS, de navigateur à navigateur. L'adresse du téléphone porte le code de la partie.
-const NET=(()=>{const h=location.hash.slice(1),client=/^[a-z0-9]{8}$/.test(h),PRE='nuit-des-louves-',opt=window.PEER_TEST||{};
- let code=client?h:null;if(!client){try{code=sessionStorage.getItem('code')}catch{}code||=[...crypto.getRandomValues(new Uint8Array(8))].map(x=>'abcdefghjkmnpqrstuvwxyz23456789'[x%31]).join('');try{sessionStorage.setItem('code',code)}catch{}}
- const net={client,code,lost:false},m=new Map([['me',{p:{},t:Date.now()}]]),conns=new Map(),cbs=[];let q=0,peer,last=Date.now(),busy=false;
+const NET=(()=>{const AZ='abcdefghjkmnpqrstuvwxyz23456789',rnd=n=>[...crypto.getRandomValues(new Uint8Array(n))].map(x=>AZ[x%31]).join(''),h=location.hash.slice(1),client=/^[a-z0-9]{16}$/.test(h),opt=window.PEER_TEST||{};
+ let code=client?h:null;if(!client){try{code=sessionStorage.getItem('code16')}catch{}code||=rnd(16);try{sessionStorage.setItem('code16',code)}catch{}}
+ // Trois chemins en parallèle : liaison directe (PeerJS) et deux relais MQTT publics. Tout ce qui passe par les relais est chiffré avec le code du QR.
+ const net={client,code,lost:false},id=rnd(12),m=new Map([['me',{p:{},t:Date.now()}]]),conns=new Map(),cbs=[],socks=[],te=new TextEncoder(),td=new TextDecoder();let q=0,n=Date.now(),peer,busy=false,key,topic,PRE;
  const list=()=>[...m].map(([k,v])=>({peer:k,presence:v.p,updatedAt:v.t,sameTab:k=='me'}));
  const fire=()=>{if(q)return;q=1;setTimeout(()=>{q=0;cbs.forEach(f=>f({peers:list()}))},10)};
- const tell=c=>{if(c.open)try{c.send({p:m.get('me').p})}catch{}};
- const drop=k=>{conns.delete(k);if(m.delete(k))fire()};
- const wire=c=>{const k=c.connectionId;c.on('open',()=>{conns.set(k,c);net.lost=false;busy=false;last=Date.now();tell(c)});
-  c.on('data',d=>{c.seen=last=Date.now();if(d?.p&&typeof d.p=='object'){m.set(k,{p:d.p,t:Date.now()});fire()}});c.on('close',()=>{busy=false;drop(k)});c.on('error',()=>{busy=false;drop(k)})};
- const dial=()=>{if(!client||conns.size||busy||!peer?.open)return;busy=true;setTimeout(()=>{busy=false},7000);wire(peer.connect(PRE+code,{reliable:true}))};
- const up=()=>{peer=client?new Peer(opt):new Peer(PRE+code,opt);peer.on('open',dial);peer.on('connection',wire);peer.on('disconnected',()=>setTimeout(()=>{if(!peer.destroyed&&peer.disconnected)peer.reconnect()},1500));
-  peer.on('error',e=>{busy=false;if(e.type=='unavailable-id'){peer.destroy();setTimeout(up,3000)}else if(peer.destroyed)setTimeout(up,3000);if(client&&!conns.size&&!net.lost){net.lost=true;if(view=='home'&&!avail)home()}})};
- setInterval(()=>{for(const[k,c]of conns){if(Date.now()-(c.seen||last)>9000){try{c.close()}catch{}drop(k)}else if(c.open)try{c.send({k:1})}catch{}}dial()},2500);
- net.room={peers:list,onPeers(f){cbs.push(f);fire()},async presence(x){const p={...m.get('me').p,...x};for(const k in p)if(p[k]===null)delete p[k];m.set('me',{p,t:Date.now()});conns.forEach(tell);fire()}};
- net.start=()=>{if(location.protocol.startsWith('http'))up()};return net})();
+ const got=d=>{if(!d||typeof d.id!='string'||d.id==id||typeof d.p!='object'||!d.p||!(d.q>0))return;const o=m.get(d.id);if(o&&d.q<=o.q)return;const j=JSON.stringify(d.p),same=o&&o.j==j;m.set(d.id,{p:same?o.p:d.p,j,q:d.q,t:same?o.t:Date.now(),seen:Date.now()});if(!same)fire()};
+ const send=async()=>{const d={id,q:++n,p:m.get('me').p};conns.forEach(c=>{if(c.open)try{c.send(d)}catch{}});const up=socks.filter(k=>k.ready);if(!up.length||!key)return;
+  const iv=crypto.getRandomValues(new Uint8Array(12)),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv},key,te.encode(JSON.stringify(d)))),o=new Uint8Array(12+ct.length);o.set(iv);o.set(ct,12);up.forEach(k=>k.pub(o))};
+ // Mini client MQTT 3.1.1, sans dépendance.
+ const str=x=>{const b=te.encode(x);return[b.length>>8,b.length&255,...b]},pkt=(t,b)=>{const l=[];let k=b.length;do{let d=k%128;k=k/128|0;l.push(k?d|128:d)}while(k);const o=new Uint8Array(1+l.length+b.length);o[0]=t;o.set(l,1);o.set(b,1+l.length);return o};
+ const relay=url=>{const k={ready:false,last:0};socks.push(k);const open=()=>{let w,buf=new Uint8Array(0);try{w=new WebSocket(url,'mqtt')}catch{return}k.w=w;w.binaryType='arraybuffer';k.last=Date.now();
+   w.onopen=()=>w.send(pkt(16,[...str('MQTT'),4,2,0,60,...str('ndl'+rnd(14))]));
+   w.onmessage=e=>{k.last=Date.now();const x=new Uint8Array(e.data),y=new Uint8Array(buf.length+x.length);y.set(buf);y.set(x,buf.length);buf=y;
+    for(;;){if(buf.length<2)return;let i=1,l=0,f=1,d;do{if(i>=buf.length)return;d=buf[i++];l+=(d&127)*f;f*=128}while(d&128);if(buf.length<i+l)return;const t=buf[0]>>4,b=buf.slice(i,i+l);buf=buf.slice(i+l);
+     if(t==2&&b[1]==0)w.send(pkt(130,[0,1,...str(topic),0]));else if(t==9){k.ready=true;send()}else if(t==3){const z=b.slice(2+(b[0]<<8|b[1]));if(z.length>28&&z.length<9000)crypto.subtle.decrypt({name:'AES-GCM',iv:z.slice(0,12)},key,z.slice(12)).then(r=>got(JSON.parse(td.decode(r)))).catch(()=>{})}}};
+   w.onclose=()=>{if(k.w!=w)return;k.ready=false;setTimeout(open,2000)}};
+  k.pub=o=>{try{k.w.send(pkt(48,[...str(topic),...o]))}catch{}};k.tick=()=>{const w=k.w;if(!w)return;if(Date.now()-k.last>12000){k.w=null;k.ready=false;try{w.close()}catch{}open()}else if(k.ready)try{w.send(new Uint8Array([192,0]))}catch{}};open()};
+ const wire=c=>{const k=c.connectionId;c.on('open',()=>{conns.set(k,c);busy=false;send()});c.on('data',got);c.on('close',()=>{busy=false;conns.delete(k)});c.on('error',()=>{busy=false;conns.delete(k)})};
+ const dial=()=>{if(!client||conns.size||busy||!peer?.open)return;busy=true;setTimeout(()=>{busy=false},9000);wire(peer.connect(PRE,{reliable:true}))};
+ const up=()=>{peer=client?new Peer(opt):new Peer(PRE,opt);peer.on('open',dial);peer.on('connection',wire);peer.on('disconnected',()=>setTimeout(()=>{if(!peer.destroyed&&peer.disconnected)peer.reconnect()},2000));
+  peer.on('error',e=>{busy=false;if(e.type=='unavailable-id')peer.destroy();if(peer.destroyed)setTimeout(up,4000)})};
+ net.room={peers:list,onPeers(f){cbs.push(f);fire()},async presence(x){const p={...m.get('me').p,...x};for(const k in p)if(p[k]===null)delete p[k];m.set('me',{p,t:Date.now()});send();fire()}};
+ net.start=async()=>{if(!location.protocol.startsWith('http')||!crypto.subtle)return;const hash=async x=>new Uint8Array(await crypto.subtle.digest('SHA-256',te.encode(x))),hex=b=>[...b.slice(0,12)].map(x=>x.toString(16).padStart(2,'0')).join('');
+  key=await crypto.subtle.importKey('raw',await hash('cle '+code),'AES-GCM',false,['encrypt','decrypt']);const r=hex(await hash('salon '+code));topic='nuit-des-louves/'+r;PRE='nuit-des-louves-'+r;
+  (window.RELAY_TEST||['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt']).forEach(relay);try{up()}catch{}
+  const beat=()=>{send();socks.forEach(k=>k.tick());dial();let g=0;for(const[k,v]of m)if(k!='me'&&Date.now()-v.seen>12000){m.delete(k);g=1}if(g)fire()};setInterval(beat,3000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)beat()});
+  if(client)setTimeout(()=>{if(!avail&&!remote){net.lost=true;if(view=='home')home()}},14000)};return net})();
 let roster=load('louves-joueurs')||[{n:'',a:''},{n:'',a:''},{n:'',a:''}];
 let S=null,cur=null,tick=0,later=[],mode='theme',len=8,goal=6,on=true,ac;
 let seen=load(SEEN)||[];
