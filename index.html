@@ -47,11 +47,11 @@
 
     /* METEO */
     .weather-now { overflow: hidden; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px solid #1d4a3e; }
-    .weather-temp { float: left; font-size: 44px; font-weight: bold; color: #aed100; }
+    .weather-temp { float: left; font-size: 38px; font-weight: bold; color: #aed100; }
     .weather-desc { float: right; text-align: right; padding-top: 6px; }
     .weather-city { font-size: 16px; font-weight: bold; }
     .weather-condition { font-size: 14px; color: #dfddd2; margin-top: 3px; }
-    .forecast-row { overflow: hidden; padding: 5px 0; font-size: 15px; }
+    .forecast-row { overflow: hidden; padding: 3px 0; font-size: 15px; }
     .f-day { float: left; width: 45%; text-transform: capitalize; }
     .f-icon { float: left; width: 25%; text-align: center; }
     .f-temps { float: right; width: 30%; text-align: right; color: #dfddd2; }
@@ -60,7 +60,7 @@
     /* SMART LIFE */
     .smart-grid { overflow: hidden; }
     .smart-btn {
-      float: left; width: 48%; margin-bottom: 8px; padding: 14px 8px;
+      float: left; width: 48%; margin-bottom: 8px; padding: 12px 8px;
       background-color: #091b18; border: 1px solid #1d4a3e; border-radius: 10px;
       color: #f0eee5; font-size: 15px; font-weight: bold; text-align: center; cursor: pointer;
     }
@@ -80,10 +80,10 @@
       font-size: 15px; border-radius: 10px; border: 1px solid #1d4a3e; background-color: #091b18; color: #f0eee5;
       font-family: inherit; -webkit-appearance: none;
     }
-    #cmd-reply { margin-top: 8px; font-size: 13px; color: #dfddd2; min-height: 18px; line-height: 1.4; }
+    #cmd-reply { margin-top: 5px; font-size: 13px; color: #dfddd2; min-height: 18px; line-height: 1.4; }
 
     /* AGENDA */
-    .agenda-card { height: 515px; }
+    .agenda-card { height: 498px; }
 
     /* MINUTEUR */
     .timer-card { height: 152px; }
@@ -116,7 +116,7 @@
     .ag-legend { display: block; margin-top: 4px; white-space: nowrap; overflow: hidden; font-family: 'Readex Pro', -apple-system, Helvetica, Arial, sans-serif; font-size: 11px; font-weight: normal; letter-spacing: 0; padding-top: 3px; }
     .ag-legend span { margin-right: 8px; color: #dfddd2; }
     .ag-dot { display: inline-block; width: 8px; height: 8px; border-radius: 4px; margin-right: 4px; }
-    #agenda-list { height: 434px; overflow-y: auto; }
+    #agenda-list { height: 417px; overflow-y: auto; }
     #agenda-list::-webkit-scrollbar { display: none; }
     .ag-day { font-family: 'Fraunces', Georgia, serif; font-size: 15px; color: #b9b58d; margin: 12px 0 6px; }
     .ag-day:first-child { margin-top: 0; }
@@ -154,7 +154,7 @@
       border-radius: 8px; border: none; background-color: #aed100; color: #091b18;
       -webkit-appearance: none;
     }
-    #todo-list { list-style: none; height: 230px; overflow-y: auto; }
+    #todo-list { list-style: none; height: 222px; overflow-y: auto; }
     .todo-item { padding: 10px 8px; border-bottom: 1px solid #1d4a3e; font-size: 16px; overflow: hidden; }
     .todo-text { float: left; width: 82%; }
     .todo-item.done .todo-text { text-decoration: line-through; color: #b9b58d; }
@@ -510,50 +510,93 @@
     return new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10));
   }
 
-  function fetchWeather() {
-    var url = 'https://api.open-meteo.com/v1/forecast'
-      + '?latitude=' + CONFIG.lat + '&longitude=' + CONFIG.lon
-      + '&current_weather=true'
-      + '&daily=weathercode,temperature_2m_max,temperature_2m_min'
-      + '&timezone=Europe%2FParis&forecast_days=4';
+  // m = { temp, code, jours: [{ d: Date, code, min, max }, ...] } (jours 1 à 3)
+  function showWeather(m) {
+    $('w-temp').innerHTML = Math.round(m.temp) + '°';
+    $('w-cond').innerHTML = getWeatherLabel(m.code);
+    var html = '';
+    for (var i = 0; i < m.jours.length; i++) {
+      var j = m.jours[i];
+      html += '<div class="forecast-row">'
+        + '<div class="f-day">' + (i === 0 ? 'demain' : jours[j.d.getDay()]) + '</div>'
+        + '<div class="f-icon">' + getWeatherLabel(j.code).split(' ')[0] + '</div>'
+        + '<div class="f-temps">' + Math.round(j.min) + '° / ' + Math.round(j.max) + '°</div>'
+        + '</div>';
+    }
+    $('w-forecast').innerHTML = html;
+    var n = new Date();
+    $('w-updated').innerHTML = 'Mis à jour à ' + pad(n.getHours()) + ':' + pad(n.getMinutes());
+  }
 
+  function lireOpenMeteo(data) {
+    var m = { temp: data.current_weather.temperature, code: data.current_weather.weathercode, jours: [] };
+    for (var i = 1; i <= 3; i++) m.jours.push({ d: parseDay(data.daily.time[i]), code: data.daily.weathercode[i],
+      min: data.daily.temperature_2m_min[i], max: data.daily.temperature_2m_max[i] });
+    return m;
+  }
+
+  // Service de secours : MET Norway (api.met.no), gratuit, sans clé
+  function codeMet(s) {
+    s = s || 'cloudy';
+    if (/thunder/.test(s)) return 95;
+    if (/snow|sleet/.test(s)) return /showers/.test(s) ? 85 : 71;
+    if (/showers/.test(s)) return 80;
+    if (/rain/.test(s)) return 61;
+    if (/fog/.test(s)) return 45;
+    return /clearsky/.test(s) ? 0 : 2;
+  }
+  function symboleMet(e) {
+    var d = e.data, n = d.next_1_hours || d.next_6_hours || d.next_12_hours;
+    return n && n.summary.symbol_code;
+  }
+  function lireMet(data) {
+    var ts = data.properties.timeseries, now = new Date(), cur = ts[0], m = { jours: [] };
+    for (var i = 0; i < ts.length; i++) if (new Date(ts[i].time) <= now) cur = ts[i];
+    m.temp = cur.data.instant.details.air_temperature;
+    m.code = codeMet(symboleMet(cur));
+    for (var k = 1; k <= 3; k++) {
+      var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + k);
+      var o = { d: d, min: 99, max: -99, code: 2 }, ecart = 99;
+      for (i = 0; i < ts.length; i++) {
+        var h = new Date(ts[i].time);
+        if (h.getDate() !== d.getDate() || h.getMonth() !== d.getMonth()) continue;
+        var t = ts[i].data.instant.details.air_temperature;
+        if (t < o.min) o.min = t;
+        if (t > o.max) o.max = t;
+        var e6 = ts[i].data.next_6_hours, ec = Math.abs(h.getHours() - 12);
+        if (e6 && ec < ecart) { ecart = ec; o.code = codeMet(e6.summary.symbol_code); }
+      }
+      if (o.max > -99) m.jours.push(o);
+    }
+    return m;
+  }
+
+  function demanderMeteo(url, lire, rate) {
     var xhr = new XMLHttpRequest();
     xhr.open('GET', url, true);
     xhr.timeout = 15000;
     xhr.onreadystatechange = function () {
       if (xhr.readyState !== 4) return;
-      if (xhr.status !== 200) {
-        $('w-cond').innerHTML = 'Météo indisponible';
-        return;
-      }
-      try {
-        var data = JSON.parse(xhr.responseText);
-        var current = data.current_weather;
-        $('w-temp').innerHTML = Math.round(current.temperature) + '°';
-        $('w-cond').innerHTML = getWeatherLabel(current.weathercode);
-
-        var html = '';
-        for (var i = 1; i <= 3; i++) {
-          var d = parseDay(data.daily.time[i]);
-          var dayName = i === 1 ? 'demain' : jours[d.getDay()];
-          var icon = getWeatherLabel(data.daily.weathercode[i]).split(' ')[0];
-          var tmin = Math.round(data.daily.temperature_2m_min[i]);
-          var tmax = Math.round(data.daily.temperature_2m_max[i]);
-          html += '<div class="forecast-row">'
-            + '<div class="f-day">' + dayName + '</div>'
-            + '<div class="f-icon">' + icon + '</div>'
-            + '<div class="f-temps">' + tmin + '° / ' + tmax + '°</div>'
-            + '</div>';
-        }
-        $('w-forecast').innerHTML = html;
-
-        var n = new Date();
-        $('w-updated').innerHTML = 'Mis à jour à ' + pad(n.getHours()) + ':' + pad(n.getMinutes());
-      } catch (e) {
-        $('w-cond').innerHTML = 'Météo indisponible';
-      }
+      var m = null;
+      if (xhr.status === 200) { try { m = lire(JSON.parse(xhr.responseText)); } catch (e) {} }
+      if (m) { meteoOk = new Date().getTime(); showWeather(m); }
+      else rate(xhr.status);
     };
     xhr.send();
+  }
+
+  var meteoOk = 0;
+  function fetchWeather() {
+    demanderMeteo('https://api.open-meteo.com/v1/forecast'
+      + '?latitude=' + CONFIG.lat + '&longitude=' + CONFIG.lon
+      + '&current_weather=true'
+      + '&daily=weathercode,temperature_2m_max,temperature_2m_min'
+      + '&timezone=Europe%2FParis&forecast_days=4', lireOpenMeteo, function (s1) {
+      demanderMeteo('https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=' + CONFIG.lat + '&lon=' + CONFIG.lon, lireMet, function (s2) {
+        // On garde la dernière météo reçue pendant 2 h ; sinon on affiche les codes d'erreur des deux services
+        if (new Date().getTime() - meteoOk > 2 * 60 * 60 * 1000) $('w-cond').innerHTML = 'Météo indisponible (' + s1 + '/' + s2 + ')';
+      });
+    });
   }
   fetchWeather();
   setInterval(fetchWeather, 15 * 60 * 1000); // toutes les 15 min
@@ -578,7 +621,9 @@
   }
   // Raccourcit les titres des réservations du site (HBook)
   function shortTitle(t) {
-    return String(t || '')
+    var z = document.createElement('textarea');   // « L&rsquo;Antre » -> « L’Antre »
+    z.innerHTML = String(t || '');
+    return z.value
       .replace(/^Au Verger des Louves\s*R[ée]servation\s*[-–]\s*/i, '')
       .replace(/\s*[-–]\s*Resa\s*:\s*/i, ' · ')
       .replace(/^\s+|\s+$/g, '');
@@ -1088,7 +1133,7 @@
   };
 
   /* --- MISE À JOUR AUTOMATIQUE : recharge la page quand une nouvelle version est publiée --- */
-  var VERSION = '2027-01-01a';
+  var VERSION = '2027-01-01b';
   function checkUpdate() {
     var x = new XMLHttpRequest();
     x.open('GET', location.pathname + '?check=' + new Date().getTime(), true);
@@ -1105,6 +1150,6 @@
   setTimeout(checkUpdate, 20 * 1000);
   setInterval(checkUpdate, 5 * 60 * 1000);
 </script>
-<script src="assistant.js?v=2027-01-01a"></script>
+<script src="assistant.js?v=2027-01-01b"></script>
 </body>
 </html>
