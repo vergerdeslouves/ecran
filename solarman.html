@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Relier Solarman à l'écran mural</title>
+  <style>
+    body { margin: 0; padding: 30px 20px; background: #0d2a24; color: #f0eee5; font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; }
+    .box { max-width: 640px; margin: 0 auto; background: #12352e; border: 1px solid #1d4a3e; border-radius: 16px; padding: 24px 28px; }
+    h1 { font-size: 24px; margin: 0 0 6px; color: #aed100; }
+    p, li { font-size: 16px; line-height: 1.5; }
+    ol { padding-left: 22px; }
+    li { margin-bottom: 14px; }
+    label { font-size: 14px; color: #b9b58d; }
+    input { width: 100%; box-sizing: border-box; padding: 10px; font-size: 16px; border-radius: 8px; border: 1px solid #1d4a3e; background: #091b18; color: #f0eee5; margin-top: 4px; }
+    #lien { display: inline-block; margin-top: 6px; padding: 12px 20px; border-radius: 10px; background: #aed100; color: #091b18; font-weight: bold; text-decoration: none; font-size: 17px; cursor: grab; }
+    #lien.off { background: #355; color: #b9b58d; pointer-events: none; }
+    .note { font-size: 13px; color: #b9b58d; }
+    a { color: #aed100; }
+  </style>
+</head>
+<body>
+<div class="box">
+  <h1>☀️ Relier Solarman à l'écran mural</h1>
+  <p>À faire une seule fois, sur l'ordinateur, dans Chrome. À refaire seulement si l'écran affiche « Session Solarman expirée ».</p>
+  <ol>
+    <li>
+      <label for="code">Code de l'écran mural (le même que pour l'agenda)</label>
+      <input id="code" type="text" autocomplete="off" placeholder="Code d'accès">
+    </li>
+    <li>Faites glisser ce bouton dans la barre de favoris de Chrome :<br>
+      <a id="lien" class="off" href="#">⚡ Connecter Solarman</a>
+      <div class="note">Barre de favoris invisible ? Appuyez sur Cmd + Maj + B.</div>
+    </li>
+    <li>Ouvrez <a href="https://home.solarmanpv.com/plant/infos/data" target="_blank" rel="noopener">home.solarmanpv.com</a> et connectez-vous si besoin (e-mail, mot de passe, puzzle).</li>
+    <li>Une fois votre installation affichée, cliquez sur le favori <b>⚡ Connecter Solarman</b>. Un onglet s'ouvre et confirme « Solarman est connecté à l'écran mural ».</li>
+  </ol>
+  <p class="note">Le favori envoie uniquement la session Solarman au script Google de l'écran mural (le même qui gère l'agenda et la liste de courses). Votre mot de passe n'est ni lu ni envoyé.</p>
+</div>
+<script>
+  var SCRIPT = 'https://script.google.com/macros/s/AKfycbyMVqA25gXgIfVRXzXCMrcoepVy7l8ceXsPXqJRuhsF2SlKxooWwcRqmlOCI_wYM9A/exec';
+  var champ = document.getElementById('code'), lien = document.getElementById('lien');
+  try { champ.value = localStorage.getItem('dash_agenda_code') || ''; } catch (e) {}
+  function maj() {
+    var code = champ.value.replace(/^\s+|\s+$/g, '');
+    if (!code) { lien.className = 'off'; lien.href = '#'; return; }
+    var js = "(function(){"
+      + "var m=document.cookie.match(/(?:^|; )442287045fabeaa868450dec4baee7f4=([^;]*)/);"
+      + "if(location.hostname.indexOf('solarmanpv.com')<0||!m){alert('Ouvrez d\\'abord home.solarmanpv.com et connectez-vous, puis recliquez sur ce favori.');return;}"
+      + "var f=document.createElement('form');f.method='POST';f.action=" + JSON.stringify(SCRIPT) + ";f.target='_blank';"
+      + "[['action','solarman_cle'],['code'," + JSON.stringify(code) + "],['rt',decodeURIComponent(m[1])]].forEach(function(a){"
+      + "var i=document.createElement('input');i.type='hidden';i.name=a[0];i.value=a[1];f.appendChild(i);});"
+      + "document.body.appendChild(f);f.submit();f.parentNode.removeChild(f);})();";
+    lien.href = 'javascript:' + encodeURIComponent(js);
+    lien.className = '';
+  }
+  champ.oninput = maj;
+  maj();
+</script>
+</body>
+</html>

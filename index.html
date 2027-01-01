@@ -142,7 +142,7 @@
     }
 
     /* LISTE DE COURSES */
-    .todo-card { height: 430px; }
+    .todo-card { height: 360px; }
     .todo-input-wrap { overflow: hidden; margin-bottom: 10px; }
     #todo-input {
       float: left; width: 74%; padding: 10px; font-size: 16px; border-radius: 8px;
@@ -154,7 +154,7 @@
       border-radius: 8px; border: none; background-color: #aed100; color: #091b18;
       -webkit-appearance: none;
     }
-    #todo-list { list-style: none; height: 300px; overflow-y: auto; }
+    #todo-list { list-style: none; height: 230px; overflow-y: auto; }
     .todo-item { padding: 10px 8px; border-bottom: 1px solid #1d4a3e; font-size: 16px; overflow: hidden; }
     .todo-text { float: left; width: 82%; }
     .todo-item.done .todo-text { text-decoration: line-through; color: #b9b58d; }
@@ -166,12 +166,25 @@
     }
 
     /* NOTE FAMILIALE */
-    .note-card { height: 280px; }
+    .note-card { height: 230px; }
     #family-note {
-      width: 100%; height: 225px; background-color: #091b18; border: 1px solid #1d4a3e;
+      width: 100%; height: 175px; background-color: #091b18; border: 1px solid #1d4a3e;
       border-radius: 8px; color: #f0eee5; font-size: 16px; padding: 10px; resize: none;
       font-family: inherit; -webkit-appearance: none;
     }
+
+    /* ÉNERGIE (Solarman) */
+    .energy-card { height: 108px; }
+    .energy-card .card-title { margin-bottom: 6px; }
+    #en-maj { float: right; font-family: inherit; font-size: 11px; color: #b9b58d; font-weight: normal; letter-spacing: 0; text-transform: none; }
+    .en-row { overflow: hidden; }
+    .en-col { float: left; width: 33.33%; }
+    .en-lab { font-size: 11px; color: #b9b58d; }
+    .en-val { font-size: 17px; font-weight: bold; color: #f0eee5; white-space: nowrap; }
+    .en-val.prod { color: #aed100; }
+    .en-val.achat { color: #e0957f; }
+    .en-val.vente { color: #aed100; }
+    #en-jour { font-size: 11px; color: #b9b58d; margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
     /* NOTIFICATIONS DU KOTA */
     #kota-pop {
@@ -203,7 +216,7 @@
       .col-left, .col-center, .col-right { display: contents; }
       .card { height: auto !important; }
       .c-clock { order: 1; } .c-assist { order: 2; } .c-timer { order: 3; } .c-todo { order: 4; } .c-agenda { order: 5; }
-      .c-maison { order: 6; } .c-meteo { order: 7; } .c-note { order: 8; } .c-raccourcis { order: 9; }
+      .c-maison { order: 6; } .c-energie { order: 7; } .c-meteo { order: 8; } .c-note { order: 9; } .c-raccourcis { order: 10; }
       #tm-alarm { padding-top: 45%; font-size: 36px; }
       #agenda-list { height: auto; max-height: 420px; }
       #todo-list { height: auto; max-height: none; }
@@ -292,6 +305,16 @@
       </div>
       <ul id="todo-list"></ul>
       <button id="todo-clear" onclick="clearDone()">Retirer les articles cochés</button>
+    </div>
+
+    <div class="card energy-card c-energie">
+      <div class="card-title">Énergie <span id="en-maj"></span></div>
+      <div class="en-row">
+        <div class="en-col"><div class="en-lab">☀️ Production</div><div class="en-val prod" id="en-prod">--</div></div>
+        <div class="en-col"><div class="en-lab">🏠 Maison</div><div class="en-val" id="en-conso">--</div></div>
+        <div class="en-col"><div class="en-lab" id="en-res-lab">🔌 Réseau</div><div class="en-val" id="en-res">--</div></div>
+      </div>
+      <div id="en-jour">Chargement...</div>
     </div>
 
     <div class="card note-card c-note">
@@ -664,6 +687,36 @@
   setInterval(loadAgenda, 10 * 60 * 1000);   // nouvelles données toutes les 10 min
   setInterval(renderAgenda, 60 * 1000);      // grise les rendez-vous passés
 
+  /* --- ÉNERGIE : production et consommation (Solarman, via le script Google) --- */
+  function kw(w) {
+    if (w === null || w === undefined || isNaN(w)) return '--';
+    w = Math.abs(Number(w));
+    return w < 1000 ? Math.round(w) + ' W' : (w / 1000).toFixed(2).replace('.', ',') + ' kW';
+  }
+  function kwh(v) { return (v === null || v === undefined) ? '--' : String(Math.round(v * 10) / 10).replace('.', ',') + ' kWh'; }
+  function loadEnergie() {
+    if (!window.Assistant || !load('dash_agenda_code')) return;
+    Assistant.api({ action: 'solaire' }, function (d) {
+      if (!d || !d.ok) {
+        var msg = d && d.erreur === 'non_connecte' ? 'Solarman pas encore relié'
+                : d && d.erreur === 'session_expiree' ? 'Session Solarman expirée : la reconnecter'
+                : 'Solarman injoignable';
+        $('en-jour').innerHTML = msg;
+        return;
+      }
+      $('en-prod').innerHTML = kw(d.prod);
+      $('en-conso').innerHTML = kw(d.conso);
+      var r = Number(d.reseau) || 0, vente = d.sens === 'SELL' || d.sens === 'GRID' || r < 0;
+      if (Math.abs(r) < 1) { $('en-res-lab').innerHTML = '🔌 Réseau'; $('en-res').innerHTML = '0 W'; $('en-res').className = 'en-val'; }
+      else if (vente) { $('en-res-lab').innerHTML = '🔌 Vendu'; $('en-res').innerHTML = '↑' + kw(r); $('en-res').className = 'en-val vente'; }
+      else { $('en-res-lab').innerHTML = '🔌 Acheté'; $('en-res').innerHTML = '↓' + kw(r); $('en-res').className = 'en-val achat'; }
+      $('en-jour').innerHTML = "Aujourd'hui : ☀️ " + kwh(d.prodJour) + ' produits · 🏠 ' + kwh(d.consoJour);
+      if (d.maj) { var t = new Date(d.maj * 1000); $('en-maj').innerHTML = 'maj ' + t.getHours() + 'h' + pad(t.getMinutes()); }
+    }, function () { $('en-jour').innerHTML = 'Solarman injoignable'; });
+  }
+  setTimeout(loadEnergie, 4000);
+  setInterval(loadEnergie, 2 * 60 * 1000);
+
   /* --- NOTIFICATIONS DU KOTA (mêmes messages que l'appli ntfy, seulement sur l'écran mural) --- */
   var KOTA = { serveur: 'https://ntfy.sh', canal: 'verger-louves-kota-7Hq2' };
   var kotaDepuis = Math.floor(new Date().getTime() / 1000) - 120;   // au démarrage : les 2 dernières minutes
@@ -1035,7 +1088,7 @@
   };
 
   /* --- MISE À JOUR AUTOMATIQUE : recharge la page quand une nouvelle version est publiée --- */
-  var VERSION = '2026-11-22a';
+  var VERSION = '2027-01-01a';
   function checkUpdate() {
     var x = new XMLHttpRequest();
     x.open('GET', location.pathname + '?check=' + new Date().getTime(), true);
@@ -1052,6 +1105,6 @@
   setTimeout(checkUpdate, 20 * 1000);
   setInterval(checkUpdate, 5 * 60 * 1000);
 </script>
-<script src="assistant.js?v=2026-11-22a"></script>
+<script src="assistant.js?v=2027-01-01a"></script>
 </body>
 </html>
